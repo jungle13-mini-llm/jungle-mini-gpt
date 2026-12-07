@@ -1,6 +1,6 @@
 # 흐름 지도 — mini GPT (PyTorch)
 
-> 상태: 실제 (Day 2 끝, 2026-12-07) — 화살표 2 · 3은 구현 · 검증됨, 4번부터는 예정(본문 TODO)
+> 상태: 실제 (Day 3 끝, 2026-12-07) — 화살표 2 · 3 · 4는 구현 · 검증됨, 5번부터는 예정(본문 TODO)
 > 사람이 작업 중에 읽는 문서 두 장 중 하나다. 왜 그렇게 정했는지는 질문 지도 `docs/question-maps/Q1-기본구현.md`에 있다.
 
 ## 바깥 지도
@@ -40,7 +40,7 @@
 | 1 | `download_data.py` (제공) | str. Smoke 5,000자 · Light 100,000자 · Basic 1.5M자 | 없음 | 파일 없음 → 다시 실행 | |
 | 2 | `bpe.py` `BPETokenizer.train` · `get_pair_counts` · `merge_pair` (Day 2) | bytes list[int] → pair 빈도 dict → 새 ID 260부터 | merges · vocab에 한 줄씩 추가. 빈도 동률이면 ID 작은 pair | 2회 이상 pair가 없으면 V 전에 멈춤 → 11번 검사에서 걸림 | `[알려줌]` 매 반복 전체 재계산 (Q1) |
 | 3 | `bpe.py` `encode` · `decode` (제공, `merge_pair` 재사용) | str ↔ list[int]. ID 0~3 특수, 4~259 byte. encode는 merges를 학습 순서대로 다시 적용 | 없음 | byte를 하나씩 디코딩하면 한글이 깨짐 → 끝까지 펼친 뒤 한 번에 UTF-8 | `[깊게]` 언어별 token 수 |
-| 4 | `dataset.py` `GPTDatasetV1.__init__` (Day 3) · `create_dataloader_v1` (제공) | 시작 위치 0, stride, 2·stride… 마다 input (T,) / target (T,) → DataLoader가 (B, T) | 없음 | 텍스트가 T+1 token보다 짧으면 샘플 0개 | |
+| 4 | `dataset.py` `GPTDatasetV1.__init__` (Day 3) · `create_dataloader_v1` (제공) | 시작 위치 0, stride, 2·stride… 마다 input (T,) / target (T,) → DataLoader가 (B, T). 노트북은 stride = T. Smoke: 8,665 token → 샘플 270 → batch 67 | 없음 | 텍스트가 T+1 token보다 짧으면 샘플 0개. 끝부분 최대 stride개 token은 input에 못 들어감 | `[알려줌]` 끝부분 버림 (Q4) |
 | 5 | `model.py` `GPTModel.forward` 앞부분 (Day 7) | (B, T) → (B, T, C) | 없음 (학습 시 파라미터) | T > context_length 또는 ID ≥ V → 인덱스 에러 | |
 | 6 | `model.py` `TransformerBlock.forward` · `LayerNorm` · `FeedForward` (Day 6) | (B, T, C) 유지. FFN은 C → 4C → C | 없음 | 정규화 축을 틀리면 shape는 맞고 값만 틀림 → 테스트로 잡음 | |
 | 7 | `attention.py` `MultiHeadAttention.forward` (Day 5) | (B, T, C) → (B, H, T, C/H) → (B, T, C) | 없음 | C가 H로 안 나뉘면 모델을 만들 때 assert 에러. Smoke 64/4, Light 128/4, Basic 192/6 | |
@@ -73,6 +73,11 @@ NSMC jsonl → 3 → 오른쪽 padding → 5 → 6 → 9(교체된 head) → 10c
 범위의 마지막 단계(Day 8)에서 채운다.
 
 ## 이번 단계에서 바뀐 것
+Day 3 (2026-12-07)
+- 새 화살표: 없음. 4번 `GPTDatasetV1.__init__` 슬라이딩 윈도 구현
+- 바뀐 화살표: 4번에 노트북 설정(stride = T)과 Smoke 실측 샘플 수를 적음
+- 예정과 달라진 곳과 이유: 없음
+
 Day 2 (2026-12-07)
 - 새 화살표: 없음. 2번 `get_pair_counts` · `merge_pair` · `train` 병합 루프 구현
 - 바뀐 화살표: 3번에 `merge_pair` 재사용을 적음. encode가 학습 때와 같은 함수로 merge를 다시 적용한다
