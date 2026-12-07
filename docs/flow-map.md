@@ -1,6 +1,6 @@
 # 흐름 지도 — mini GPT (PyTorch)
 
-> 상태: 실제 (Day 4 끝, 2026-12-07) — 화살표 2 · 3 · 4 · 8은 구현 · 검증됨, 나머지는 예정(본문 TODO)
+> 상태: 실제 (Day 6 끝, 2026-12-07) — 화살표 2 · 3 · 4 · 6 · 7 · 8은 구현 · 검증됨, 나머지는 예정(본문 TODO)
 > 사람이 작업 중에 읽는 문서 두 장 중 하나다. 왜 그렇게 정했는지는 질문 지도 `docs/question-maps/Q1-기본구현.md`에 있다.
 
 ## 바깥 지도
@@ -42,8 +42,8 @@
 | 3 | `bpe.py` `encode` · `decode` (제공, `merge_pair` 재사용) | str ↔ list[int]. ID 0~3 특수, 4~259 byte. encode는 merges를 학습 순서대로 다시 적용 | 없음 | byte를 하나씩 디코딩하면 한글이 깨짐 → 끝까지 펼친 뒤 한 번에 UTF-8 | `[깊게]` 언어별 token 수 |
 | 4 | `dataset.py` `GPTDatasetV1.__init__` (Day 3) · `create_dataloader_v1` (제공) | 시작 위치 0, stride, 2·stride… 마다 input (T,) / target (T,) → DataLoader가 (B, T). 노트북은 stride = T. Smoke: 8,665 token → 샘플 270 → batch 67 | 없음 | 텍스트가 T+1 token보다 짧으면 샘플 0개. 끝부분 최대 stride개 token은 input에 못 들어감 | `[알려줌]` 끝부분 버림 (Q4) |
 | 5 | `model.py` `GPTModel.forward` 앞부분 (Day 7) | (B, T) → (B, T, C) | 없음 (학습 시 파라미터) | T > context_length 또는 ID ≥ V → 인덱스 에러 | |
-| 6 | `model.py` `TransformerBlock.forward` · `LayerNorm` · `FeedForward` (Day 6) | (B, T, C) 유지. FFN은 C → 4C → C | 없음 | 정규화 축을 틀리면 shape는 맞고 값만 틀림 → 테스트로 잡음 | |
-| 7 | `attention.py` `MultiHeadAttention.forward` (Day 5) | (B, T, C) → (B, H, T, C/H) → (B, T, C) | 없음 | C가 H로 안 나뉘면 모델을 만들 때 assert 에러. Smoke 64/4, Light 128/4, Basic 192/6 | |
+| 6 | `model.py` `TransformerBlock.forward` · `LayerNorm` · `FeedForward` (Day 6) | (B, T, C) 유지. x + drop(att(norm1(x))) → x + drop(ff(norm2(x))). LayerNorm은 단어마다 마지막 축 C개로 평균 · 분산. FFN은 단어마다 따로 C → 4C → GELU → C (Smoke 64 → 256 → 64) | 없음 | 정규화 축을 틀리면 shape는 맞고 값만 틀림 → 테스트로 잡음. shortcut을 빼도 shape는 맞음 → residual 테스트가 잡음 | `[알려줌]` pre-LN, 출력 정규화는 #9 final_norm (Q9) |
+| 7 | `attention.py` `MultiHeadAttention.forward` (Day 5) | (B, T, C) → W_query · W_key · W_value → 마지막 축을 (H, D)로 나눔 (B, T, H, D) → head 축을 앞으로 (B, H, T, D) → 8번 한 번 호출 (mask는 buffer를 [:T, :T] 자르고 bool) → 역순으로 합침 (B, T, C) → out_proj | 없음 | C가 H로 안 나뉘면 모델을 만들 때 assert 에러. Smoke 64/4, Light 128/4, Basic 192/6. 곧바로 (B, H, T, D)로 view하면 shape는 맞고 한 단어가 두 단어로 쪼개져 섞임 | `[알려줌]` mask 끄면 None (Q7) |
 | 8 | `attention_practice.py` `scaled_dot_product_attention` (Day 4) | Q·Kᵀ (…, T, T) → mask(True 칸을 -inf) → ÷√D → 마지막 축 softmax → (dropout은 가중합에만) · V. 마지막 두 축만 써서 (B, T, D) · (B, H, T, D) 둘 다 받음 | 없음 | mask가 빠지면 미래 token을 봄 → 학습 loss만 낮고 생성이 무너짐 `[예측]`. 대각선까지 가리면 첫 행이 NaN | `[알려줌]` NaN 방지 코드 없음 (Q6) |
 | 9 | `model.py` `GPTModel.forward` 뒷부분 (Day 7) | (B, T, C) → (B, T, V) | 없음 | | |
 | 10a | `train.py` `calc_loss_batch` (Day 7) · `train_model_simple` (제공) | (B·T, V) vs (B·T,) → 스칼라 | backward → optimizer.step으로 파라미터 갱신 | 초기 loss가 ln V(Smoke 약 5.7)에서 멀면 연결 오류 의심 | |
@@ -73,6 +73,16 @@ NSMC jsonl → 3 → 오른쪽 padding → 5 → 6 → 9(교체된 head) → 10c
 범위의 마지막 단계(Day 8)에서 채운다.
 
 ## 이번 단계에서 바뀐 것
+Day 6 (2026-12-07)
+- 새 화살표: 없음. 6번 `LayerNorm.forward` · `FeedForward.layers` · `TransformerBlock.forward` 구현
+- 바뀐 화살표: 6번에 블록 안 두 경로의 순서와 FFN 크기를 적음
+- 예정과 달라진 곳과 이유: 없음
+
+Day 5 (2026-12-07)
+- 새 화살표: 없음. 7번 `MultiHeadAttention.forward` 구현, 8번 함수를 head 전체에 한 번 호출
+- 바뀐 화살표: 7번에 head 나누기 · 합치기 순서와 mask 변환을 적음
+- 예정과 달라진 곳과 이유: 없음
+
 Day 4 (2026-12-07)
 - 새 화살표: 없음. 8번 `scaled_dot_product_attention` 구현
 - 바뀐 화살표: 8번에 dropout 위치와 4차원 입력 지원을 적음. Day 5(7번)가 이 함수를 그대로 부른다
