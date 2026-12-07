@@ -1,6 +1,6 @@
 # 흐름 지도 — mini GPT (PyTorch)
 
-> 상태: 실제 (Day 7 끝, 2026-12-07) — 화살표 2~10b는 구현 · 검증됨, 10c(분류)는 예정(본문 TODO)
+> 상태: 실제 (Day 8 끝, 2026-12-07) — 화살표 1~11 모두 구현 · 검증됨 (전체 테스트 84개 통과)
 > 사람이 작업 중에 읽는 문서 두 장 중 하나다. 왜 그렇게 정했는지는 질문 지도 `docs/question-maps/Q1-기본구현.md`에 있다.
 
 ## 바깥 지도
@@ -48,7 +48,7 @@
 | 9 | `model.py` `GPTModel.forward` 뒷부분 (Day 7) | trf_blocks → final_norm → out_head: (B, T, C) → (B, T, V). logits는 softmax 전 점수 | 없음 | final_norm을 빼면 테스트 `test_uses_all_blocks_and_final_norm`이 잡음 | |
 | 10a | `train.py` `calc_loss_batch` (Day 7) · `train_model_simple` (제공) | logits.flatten(0, 1) (B·T, V) vs target.flatten() (B·T,) → cross entropy 스칼라 | zero_grad → backward → (clip) → optimizer.step으로 파라미터 갱신 | 초기 loss가 ln V(Smoke 5.70)에서 멀면 연결 오류 의심. 실측: 학습 전 5.87, 한 batch 100번 반복 0.08, Smoke 1 epoch(0.8초) train 4.34 · val 4.40 | |
 | 10b | `model.py` `generate_text_simple` (Day 7) | (B, t) → 마지막 context_size만 잘라 넣음 → 마지막 위치 logits argmax (B, 1) → 이어 붙여 (B, t+1) | 전체 문장은 매 반복 한 칸씩 늘고, 모델이 보는 창은 context_size로 고정 | 자르지 않으면 t > context_length에서 5번 에러. eval을 안 하면 dropout이 켜져 같은 입력에도 결과가 달라짐. Smoke 1 epoch 생성은 글자 중간 byte 조각이 섞여 깨진 문자(�)로 보임 | `[알려줌]` eval은 부르는 쪽 (Q10) |
-| 10c | `finetune.py` `prepare_for_classification` · `last_token_logits` (Day 8) | (B, T, 2) → 샘플마다 마지막 non-pad 위치 → (B, 2) | 전부 동결 → out_head 교체, 마지막 Block · final_norm · out_head만 학습 | `[:, -1, :]`를 쓰면 pad 위치를 읽음 → padding 길이에 따라 결과가 바뀜 | |
+| 10c | `finetune.py` `prepare_for_classification` · `last_token_logits` (Day 8) | (B, T, 2) → 샘플마다 (pad 아닌 칸 수 − 1, 최소 0) 위치 → (B, 2). 리뷰는 context_length로 자르고 오른쪽을 pad(0)로 채움 | 전부 동결 → out_head를 Linear(C, 2)로 교체, 마지막 Block · final_norm · out_head만 학습. 교체 뒤에는 다음 단어 생성 불가 | `[:, -1, :]`를 쓰면 pad 위치를 읽음 → padding 길이에 따라 결과가 바뀜. 왼쪽 padding이면 틀린 위치를 읽음 | `[알려줌]` 위치 = pad 아닌 칸 수 − 1 (Q11) |
 | 11 | `configs.py` `assert_vocab_match` (제공) | tokenizer 크기 vs 설정 vocab_size | 없음 | 다르면 즉시 에러 (5번 인덱스 에러를 미리 막음) | |
 
 결정 칸: 사람이 "추천대로"로 넘긴 결정은 `[위임 Qn]`, AI가 정한 작동 원리는 `[알려줌]`. 단계 끝 explain-back은 표시가 붙은 화살표에서 고른다.
@@ -70,9 +70,23 @@ NSMC jsonl → 3 → 오른쪽 padding → 5 → 6 → 9(교체된 head) → 10c
 - shape는 맞는데 값이 틀림 → 그 Day의 테스트(손계산 값과 비교)
 
 ## 실제 시스템 비교
-범위의 마지막 단계(Day 8)에서 채운다.
+기본 구현 범위에는 "묻기" 결정이 없었다(명세가 모두 정함). 그래서 `[깊게]` 항목인 토크나이저 vocab을 비교한다. 렌즈: 비용 — 같은 한국어 리뷰가 몇 token이 되나.
+
+| 시스템 | 방식 | 결과 (렌즈: 한국어 token 수) | 그렇게 고른 이유 |
+|---|---|---|---|
+| 우리 Light | byte-level BPE, vocab 1,000, NSMC 한국어 10만 자로 학습 | 한국어 39자 → 21 token(글자당 0.54), 영어 76자 → 76 token (실측) | 과제 규모. 학습 데이터가 한국어뿐 |
+| GPT-2 | byte-level BPE, vocab 50,257, 영어 위주 웹 텍스트 | 한국어는 merge가 적어 글자당 1 token을 넘을 것 `[예측]` | 영어 웹 텍스트에 맞춤. byte 단위라 어떤 글자도 `<unk>` 없음 |
+| Llama 3 | byte-level BPE(tiktoken 계열), vocab 128,256, 다국어 데이터 포함 | vocab이 커서 GPT-2보다 한국어 token이 줄었을 것 `[예측]` | 다국어 효율. 대신 out_head · tok_emb가 vocab 크기만큼 커짐 |
+
+우리 방식이 맞는 조건: 한 언어 · 한 도메인(영화 리뷰)만 다루고 모델이 작아서 vocab이 클수록 embedding 비용이 부담될 때. 바꿔야 하는 조건: 여러 언어나 처음 보는 도메인을 다뤄야 할 때 — vocab 1,000은 영어를 byte 하나씩으로 쪼개서 문맥 창 64칸을 금방 채운다.
+확인 방법(`[예측]` 2건): 같은 리뷰를 각 토크나이저로 세면 되지만, 과제 규칙상 tiktoken 등 외부 토크나이저를 이 저장소에서 쓰지 않는다. 공개 토크나이저 시각화 페이지에서 같은 문장을 넣어 세는 것으로 대신할 수 있다.
 
 ## 이번 단계에서 바뀐 것
+Day 8 (2026-12-07)
+- 새 화살표: 없음. 10c `prepare_for_classification` · `last_token_logits` 구현. 경로 C(감성 분류)까지 처음부터 끝까지 돈다
+- 바뀐 화살표: 10c에 위치 찾는 방법과 학습 범위를 적음. 실측 val 정확도 Smoke 50.8% · Light 59.9% (찍기 약 52%)
+- 예정과 달라진 곳과 이유: 없음. 실제 시스템 비교표를 채움(토크나이저 vocab)
+
 Day 7 (2026-12-07)
 - 새 화살표: 없음. 5 · 9번 `GPTModel.forward`, 10a `calc_loss_batch`, 10b `generate_text_simple` 구현. 경로 A(사전 학습)와 B(생성)가 처음으로 끝까지 돈다
 - 바뀐 화살표: 10a에 학습 전 · tiny-batch · Smoke 실측 loss, 10b에 "창은 고정, 문장은 늘어남"과 eval 책임을 적음
