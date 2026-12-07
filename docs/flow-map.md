@@ -1,0 +1,79 @@
+# 흐름 지도 — mini GPT (PyTorch)
+
+> 상태: 실제 (Day 2 끝, 2026-12-07) — 화살표 2 · 3은 구현 · 검증됨, 4번부터는 예정(본문 TODO)
+> 사람이 작업 중에 읽는 문서 두 장 중 하나다. 왜 그렇게 정했는지는 질문 지도 `docs/question-maps/Q1-기본구현.md`에 있다.
+
+## 바깥 지도
+실제 LLM이 만들어져 쓰이기까지. 우리가 만드는 상자는 `[ ]` 안쪽, 나머지는 이번에 안 만든다.
+
+```
+웹 크롤 · 말뭉치 수집 → 정제 · 중복 제거 → [토크나이저 학습] → [사전 학습] → [미세 튜닝: 분류]  → 서빙 · API
+ (안 만듦: NSMC 리뷰로 대신)  (안 만듦)        Day 2 BPE         Day 3~7          Day 8               (안 만듦)
+                                              ↑ 한국어 token 비용 [깊게]   ↑ GPU 클러스터·분산 학습 (안 만듦)    ↑ 지시 튜닝·RLHF (안 만듦)
+                                                                   [생성: greedy] Day 7 ── 실제 서빙은 KV cache·batching·sampling
+ ↑ 데이터 오염(poisoning)              ↑ 학습 발산(loss NaN)·체크포인트 손실           ↑ 프롬프트 인젝션
+```
+
+`[깊게]`: 한국어 token 비용 (비용 렌즈, 2026-12-07 사람이 고름). 같은 내용에 token이 몇 개 드는지는 2 · 3번 화살표가 정한다. 답은 질문 지도 "실무 질문" 절.
+
+## 한 장 그림
+문장 하나가 들어와서 loss · 다음 token · 감성 라벨로 나갈 때까지. B=batch, T=문맥 길이, C=emb_dim, H=head 수, V=vocab 크기.
+
+```
+1. 원문 텍스트                 data/nsmc_lm_train.txt → str
+ → 2. BPE 학습       Day 2     str → UTF-8 bytes → merges (vocab V개)
+ → 3. encode         Day 2     str → token ID list[int]
+ → 4. Dataset        Day 3     list[int] → (input, target) 각 (B, T), target은 한 칸 뒤
+ → 5. Embedding      Day 7     (B, T) → tok_emb + pos_emb → (B, T, C)
+ → 6. Block × N      Day 6     (B, T, C) → (B, T, C)   LayerNorm → attention → + shortcut → LayerNorm → FFN → + shortcut
+     └ 7. MHA        Day 5     (B, T, C) → Q·K·V (B, H, T, C/H) → head 합치기 → (B, T, C)
+         └ 8. attention Day 4  softmax(QKᵀ/√d + causal mask) · V,  가중치 (B, H, T, T)
+ → 9. 출력           Day 7     final_norm → out_head → logits (B, T, V)
+ → 10a. loss         Day 7     logits (B·T, V) vs target (B·T) → cross entropy 스칼라
+ → 10b. 생성         Day 7     logits[:, -1, :] → argmax → 한 token 이어 붙이고 4·5로 되돌아감
+ → 10c. 분류         Day 8     out_head 교체 → (B, T, 2) → 마지막 non-pad 위치 → (B, 2)
+```
+
+## 화살표마다
+| # | 어디서 (파일 · 함수) | 데이터 모양 | 상태 변화 | 실패하면 | 결정 |
+|---|---|---|---|---|---|
+| 1 | `download_data.py` (제공) | str. Smoke 5,000자 · Light 100,000자 · Basic 1.5M자 | 없음 | 파일 없음 → 다시 실행 | |
+| 2 | `bpe.py` `BPETokenizer.train` · `get_pair_counts` · `merge_pair` (Day 2) | bytes list[int] → pair 빈도 dict → 새 ID 260부터 | merges · vocab에 한 줄씩 추가. 빈도 동률이면 ID 작은 pair | 2회 이상 pair가 없으면 V 전에 멈춤 → 11번 검사에서 걸림 | `[알려줌]` 매 반복 전체 재계산 (Q1) |
+| 3 | `bpe.py` `encode` · `decode` (제공, `merge_pair` 재사용) | str ↔ list[int]. ID 0~3 특수, 4~259 byte. encode는 merges를 학습 순서대로 다시 적용 | 없음 | byte를 하나씩 디코딩하면 한글이 깨짐 → 끝까지 펼친 뒤 한 번에 UTF-8 | `[깊게]` 언어별 token 수 |
+| 4 | `dataset.py` `GPTDatasetV1.__init__` (Day 3) · `create_dataloader_v1` (제공) | 시작 위치 0, stride, 2·stride… 마다 input (T,) / target (T,) → DataLoader가 (B, T) | 없음 | 텍스트가 T+1 token보다 짧으면 샘플 0개 | |
+| 5 | `model.py` `GPTModel.forward` 앞부분 (Day 7) | (B, T) → (B, T, C) | 없음 (학습 시 파라미터) | T > context_length 또는 ID ≥ V → 인덱스 에러 | |
+| 6 | `model.py` `TransformerBlock.forward` · `LayerNorm` · `FeedForward` (Day 6) | (B, T, C) 유지. FFN은 C → 4C → C | 없음 | 정규화 축을 틀리면 shape는 맞고 값만 틀림 → 테스트로 잡음 | |
+| 7 | `attention.py` `MultiHeadAttention.forward` (Day 5) | (B, T, C) → (B, H, T, C/H) → (B, T, C) | 없음 | C가 H로 안 나뉘면 모델을 만들 때 assert 에러. Smoke 64/4, Light 128/4, Basic 192/6 | |
+| 8 | `attention_practice.py` `scaled_dot_product_attention` (Day 4) | Q·Kᵀ (…, T, T) → mask → softmax → · V | 없음 | mask가 빠지면 미래 token을 봄 → 학습 loss만 낮고 생성이 무너짐 | |
+| 9 | `model.py` `GPTModel.forward` 뒷부분 (Day 7) | (B, T, C) → (B, T, V) | 없음 | | |
+| 10a | `train.py` `calc_loss_batch` (Day 7) · `train_model_simple` (제공) | (B·T, V) vs (B·T,) → 스칼라 | backward → optimizer.step으로 파라미터 갱신 | 초기 loss가 ln V(Smoke 약 5.7)에서 멀면 연결 오류 의심 | |
+| 10b | `model.py` `generate_text_simple` (Day 7) | (B, t) → 마지막 context_size만 잘라 넣음 → (B, t+1) | 입력이 매 반복 한 칸씩 늘어남 | 자르지 않으면 t > context_length에서 5번 에러 | |
+| 10c | `finetune.py` `prepare_for_classification` · `last_token_logits` (Day 8) | (B, T, 2) → 샘플마다 마지막 non-pad 위치 → (B, 2) | 전부 동결 → out_head 교체, 마지막 Block · final_norm · out_head만 학습 | `[:, -1, :]`를 쓰면 pad 위치를 읽음 → padding 길이에 따라 결과가 바뀜 | |
+| 11 | `configs.py` `assert_vocab_match` (제공) | tokenizer 크기 vs 설정 vocab_size | 없음 | 다르면 즉시 에러 (5번 인덱스 에러를 미리 막음) | |
+
+결정 칸: 사람이 "추천대로"로 넘긴 결정은 `[위임 Qn]`, AI가 정한 작동 원리는 `[알려줌]`. 단계 끝 explain-back은 표시가 붙은 화살표에서 고른다.
+
+## 경로
+
+### 경로 A: 사전 학습
+1 → 2(또는 제공 vocab json 불러오기) → 11 → 3 → 4 → 5 → 6(7, 8) → 9 → 10a → 다시 4. 여기서만 파라미터가 바뀐다.
+
+### 경로 B: 생성
+문장 → 3 → 5 → 6 → 9 → 10b → 5로 되돌아감, max_new_tokens번. 같은 입력이면 항상 같은 출력(greedy).
+
+### 경로 C: 감성 분류
+NSMC jsonl → 3 → 오른쪽 padding → 5 → 6 → 9(교체된 head) → 10c → cross entropy(정답 0/1). 사전 학습한 가중치에서 시작한다.
+
+### 경로 D: 에러
+- vocab 불일치 → 11번에서 즉시 멈춤
+- TODO가 남음 → 해당 Day 함수에서 `NotImplementedError`. 현재 Day 테스트부터 실행
+- shape는 맞는데 값이 틀림 → 그 Day의 테스트(손계산 값과 비교)
+
+## 실제 시스템 비교
+범위의 마지막 단계(Day 8)에서 채운다.
+
+## 이번 단계에서 바뀐 것
+Day 2 (2026-12-07)
+- 새 화살표: 없음. 2번 `get_pair_counts` · `merge_pair` · `train` 병합 루프 구현
+- 바뀐 화살표: 3번에 `merge_pair` 재사용을 적음. encode가 학습 때와 같은 함수로 merge를 다시 적용한다
+- 예정과 달라진 곳과 이유: 없음. 직접 학습한 Smoke(merge 40개) · Light(merge 740개) vocab이 제공 json과 같음
