@@ -1,6 +1,6 @@
 # 흐름 지도 — mini GPT (PyTorch)
 
-> 상태: 실제 (Day 3 끝, 2026-12-07) — 화살표 2 · 3 · 4는 구현 · 검증됨, 5번부터는 예정(본문 TODO)
+> 상태: 실제 (Day 4 끝, 2026-12-07) — 화살표 2 · 3 · 4 · 8은 구현 · 검증됨, 나머지는 예정(본문 TODO)
 > 사람이 작업 중에 읽는 문서 두 장 중 하나다. 왜 그렇게 정했는지는 질문 지도 `docs/question-maps/Q1-기본구현.md`에 있다.
 
 ## 바깥 지도
@@ -44,7 +44,7 @@
 | 5 | `model.py` `GPTModel.forward` 앞부분 (Day 7) | (B, T) → (B, T, C) | 없음 (학습 시 파라미터) | T > context_length 또는 ID ≥ V → 인덱스 에러 | |
 | 6 | `model.py` `TransformerBlock.forward` · `LayerNorm` · `FeedForward` (Day 6) | (B, T, C) 유지. FFN은 C → 4C → C | 없음 | 정규화 축을 틀리면 shape는 맞고 값만 틀림 → 테스트로 잡음 | |
 | 7 | `attention.py` `MultiHeadAttention.forward` (Day 5) | (B, T, C) → (B, H, T, C/H) → (B, T, C) | 없음 | C가 H로 안 나뉘면 모델을 만들 때 assert 에러. Smoke 64/4, Light 128/4, Basic 192/6 | |
-| 8 | `attention_practice.py` `scaled_dot_product_attention` (Day 4) | Q·Kᵀ (…, T, T) → mask → softmax → · V | 없음 | mask가 빠지면 미래 token을 봄 → 학습 loss만 낮고 생성이 무너짐 | |
+| 8 | `attention_practice.py` `scaled_dot_product_attention` (Day 4) | Q·Kᵀ (…, T, T) → mask(True 칸을 -inf) → ÷√D → 마지막 축 softmax → (dropout은 가중합에만) · V. 마지막 두 축만 써서 (B, T, D) · (B, H, T, D) 둘 다 받음 | 없음 | mask가 빠지면 미래 token을 봄 → 학습 loss만 낮고 생성이 무너짐 `[예측]`. 대각선까지 가리면 첫 행이 NaN | `[알려줌]` NaN 방지 코드 없음 (Q6) |
 | 9 | `model.py` `GPTModel.forward` 뒷부분 (Day 7) | (B, T, C) → (B, T, V) | 없음 | | |
 | 10a | `train.py` `calc_loss_batch` (Day 7) · `train_model_simple` (제공) | (B·T, V) vs (B·T,) → 스칼라 | backward → optimizer.step으로 파라미터 갱신 | 초기 loss가 ln V(Smoke 약 5.7)에서 멀면 연결 오류 의심 | |
 | 10b | `model.py` `generate_text_simple` (Day 7) | (B, t) → 마지막 context_size만 잘라 넣음 → (B, t+1) | 입력이 매 반복 한 칸씩 늘어남 | 자르지 않으면 t > context_length에서 5번 에러 | |
@@ -73,6 +73,11 @@ NSMC jsonl → 3 → 오른쪽 padding → 5 → 6 → 9(교체된 head) → 10c
 범위의 마지막 단계(Day 8)에서 채운다.
 
 ## 이번 단계에서 바뀐 것
+Day 4 (2026-12-07)
+- 새 화살표: 없음. 8번 `scaled_dot_product_attention` 구현
+- 바뀐 화살표: 8번에 dropout 위치와 4차원 입력 지원을 적음. Day 5(7번)가 이 함수를 그대로 부른다
+- 예정과 달라진 곳과 이유: 없음
+
 Day 3 (2026-12-07)
 - 새 화살표: 없음. 4번 `GPTDatasetV1.__init__` 슬라이딩 윈도 구현
 - 바뀐 화살표: 4번에 노트북 설정(stride = T)과 Smoke 실측 샘플 수를 적음
