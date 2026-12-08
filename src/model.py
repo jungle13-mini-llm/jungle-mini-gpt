@@ -50,6 +50,14 @@ class GELU(nn.Module):
             torch.sqrt(torch.tensor(2.0 / torch.pi)) * (x + 0.044715 * torch.pow(x, 3))))
 
 
+class SquaredReLU(nn.Module):
+    def forward(self, x):
+        return torch.relu(x).square()
+
+
+FFN_ACTIVATIONS = {"gelu": GELU, "silu": nn.SiLU, "squared-relu": SquaredReLU}
+
+
 class FeedForward(nn.Module):
     def __init__(self, cfg):
         super().__init__()
@@ -61,7 +69,7 @@ class FeedForward(nn.Module):
         # 활성화 함수를 빼면 두 Linear가 하나의 선형 변환이 되어 비선형성 테스트에서 잡힙니다.
         self.layers = nn.Sequential(
             nn.Linear(cfg["emb_dim"], 4 * cfg["emb_dim"]),
-            GELU(),
+            FFN_ACTIVATIONS[cfg.get("activation", "gelu")](),
             nn.Linear(4 * cfg["emb_dim"], cfg["emb_dim"]),
         )
 
@@ -109,6 +117,8 @@ class GPTModel(nn.Module):
             *[TransformerBlock(cfg) for _ in range(cfg["n_layers"])])
         self.final_norm = LayerNorm(cfg["emb_dim"])
         self.out_head = nn.Linear(cfg["emb_dim"], cfg["vocab_size"], bias=False)
+        if cfg.get("tie_word_embeddings", False):
+            self.out_head.weight = self.tok_emb.weight
 
     def forward(self, in_idx):
         """

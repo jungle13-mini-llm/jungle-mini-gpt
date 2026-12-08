@@ -147,6 +147,22 @@ class TestTransformerBlock:
 
 
 class TestGPTModel:
+    def test_light_weight_tying(self):
+        from configs import LIGHT_CONFIG
+        from model import GPTModel
+        from utils import count_parameters
+
+        untied = GPTModel(LIGHT_CONFIG)
+        tied = GPTModel({**LIGHT_CONFIG, "tie_word_embeddings": True})
+        assert untied.out_head.weight is not untied.tok_emb.weight
+        assert tied.out_head.weight is tied.tok_emb.weight
+
+        before = count_parameters(untied)
+        after = count_parameters(tied)
+        assert before - after == LIGHT_CONFIG["vocab_size"] * LIGHT_CONFIG["emb_dim"]
+        print(f"Light: {before:,} -> {after:,} unique parameters "
+              f"({before - after:,} fewer, {(before - after) / before:.2%})")
+
     def test_logits_shape(self):
         """(B,T) -> (B,T,V)"""
         from model import GPTModel
