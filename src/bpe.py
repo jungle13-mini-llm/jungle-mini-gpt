@@ -35,6 +35,14 @@ def get_pair_counts(ids: list[int]) -> dict[tuple[int, int], int]:
     return counts
 
 
+def _select_merge_pair(ids):
+    counts = get_pair_counts(ids)
+    if not counts:
+        return None
+    pair = max(counts, key=lambda p: (counts[p], -p[0], -p[1]))
+    return pair if counts[pair] >= 2 else None
+
+
 def merge_pair(ids: list[int], pair: tuple[int, int], new_id: int) -> list[int]:
     """
     TODO 2 (약 7줄): ids에서 pair가 나타나는 모든 자리를 new_id 하나로 바꿉니다.
@@ -107,11 +115,8 @@ class BPETokenizer:
         self._init_special_tokens()
         ids = [b + BYTE_OFFSET for b in corpus.encode("utf-8")]
         while len(self.id_to_token) < self.vocab_size:
-            counts = get_pair_counts(ids)
-            if not counts:
-                break
-            pair = max(counts, key=lambda p: (counts[p], -p[0], -p[1]))
-            if counts[pair] < 2:
+            pair = _select_merge_pair(ids)
+            if pair is None:
                 break
             new_id = len(self.id_to_token)
             new_bytes = self.id_to_token[pair[0]] + self.id_to_token[pair[1]]
