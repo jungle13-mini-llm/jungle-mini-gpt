@@ -1,0 +1,19 @@
+[encode] 355초 | 학습 글 100,000자 → 1,282개 / 1,378,687자 → 17,800개 (길이 64 조각)
+seed 42 | 사전 학습 없음                   | 사전 학습     0 step | 사전 학습 val loss 7.080 | 분류 train 정확도  77.8% | val 정확도  59.6% | val loss 0.707 | 67초
+seed 42 | 100,000자 x 5 epoch         | 사전 학습   800 step | 사전 학습 val loss 5.411 | 분류 train 정확도  75.6% | val 정확도  59.0% | val loss 0.706 | 91초
+seed 42 | 전체 1,378,687자, step 같게     | 사전 학습   800 step | 사전 학습 val loss 5.417 | 분류 train 정확도  73.5% | val 정확도  60.6% | val loss 0.697 | 92초
+seed 42 | 전체 1,378,687자 x 2 epoch    | 사전 학습  4450 step | 사전 학습 val loss 4.410 | 분류 train 정확도  75.2% | val 정확도  62.9% | val loss 0.665 | 207초
+seed 43 | 사전 학습 없음                   | 사전 학습     0 step | 사전 학습 val loss 7.081 | 분류 train 정확도  74.2% | val 정확도  58.5% | val loss 0.712 | 65초
+seed 43 | 100,000자 x 5 epoch         | 사전 학습   800 step | 사전 학습 val loss 5.438 | 분류 train 정확도  74.1% | val 정확도  57.8% | val loss 0.698 | 90초
+seed 43 | 전체 1,378,687자, step 같게     | 사전 학습   800 step | 사전 학습 val loss 5.464 | 분류 train 정확도  72.4% | val 정확도  58.2% | val loss 0.697 | 90초
+seed 43 | 전체 1,378,687자 x 2 epoch    | 사전 학습  4450 step | 사전 학습 val loss 4.411 | 분류 train 정확도  75.8% | val 정확도  62.9% | val loss 0.665 | 207초
+seed 44 | 사전 학습 없음                   | 사전 학습     0 step | 사전 학습 val loss 7.064 | 분류 train 정확도  77.8% | val 정확도  64.9% | val loss 0.656 | 65초
+seed 44 | 100,000자 x 5 epoch         | 사전 학습   800 step | 사전 학습 val loss 5.430 | 분류 train 정확도  76.2% | val 정확도  65.2% | val loss 0.643 | 90초
+seed 44 | 전체 1,378,687자, step 같게     | 사전 학습   800 step | 사전 학습 val loss 5.428 | 분류 train 정확도  76.1% | val 정확도  64.9% | val loss 0.644 | 91초
+seed 44 | 전체 1,378,687자 x 2 epoch    | 사전 학습  4450 step | 사전 학습 val loss 4.419 | 분류 train 정확도  76.3% | val 정확도  64.0% | val loss 0.634 | 209초
+
+[요약] seed별 val 정확도 (평균)
+  사전 학습 없음                   | 59.6% / 58.5% / 64.9% | 평균 61.0% | 사전 학습 val loss 평균 7.075
+  100,000자 x 5 epoch         | 59.0% / 57.8% / 65.2% | 평균 60.7% | 사전 학습 val loss 평균 5.426
+  전체 1,378,687자, step 같게     | 60.6% / 58.2% / 64.9% | 평균 61.2% | 사전 학습 val loss 평균 5.436
+  전체 1,378,687자 x 2 epoch    | 62.9% / 62.9% / 64.0% | 평균 63.2% | 사전 학습 val loss 평균 4.413
