@@ -23,7 +23,7 @@
 
 <details><summary>답</summary>
 
-1/300(약 0.33%). loss는 정답 확률이 작을수록 커지는 벌점이고, 1/300일 때 약 5.70이다. 실측 학습 전 loss 5.87로 근처라서 embedding → logits → loss 연결이 맞다고 볼 수 있다. 손계산에서 답하지 못함.
+1/300(약 0.33%). loss는 정답 확률이 작을수록 커지는 벌점이고, 1/300일 때 약 5.70이다. 실측 학습 전 loss 5.87로 근처라서 초기 loss 크기는 예상 범위다. 다만 logits와 target을 축 순서를 틀리게 펼쳐도 ln V 근처가 나오므로(5.794), 짝짓기가 맞다는 근거는 `test_matches_manual_cross_entropy`다. 손계산에서 답하지 못함.
 
 </details>
 

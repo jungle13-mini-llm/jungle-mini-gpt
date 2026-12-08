@@ -74,14 +74,16 @@ text
 ### 2.5 분류 (`prepare_for_classification`, `last_token_logits`)
 - 흐름 #10c: 모든 parameter를 동결하고 `out_head`를 `Linear(C, 2)`로 바꾼 뒤, 마지막 TransformerBlock과 `final_norm`만 다시 학습 가능하게 합니다. 새 out_head는 기본으로 학습됩니다. 교체 뒤에는 점수가 2개뿐이라 다음 token 생성은 할 수 없습니다.
 - 판단: 읽는 위치 = (pad가 아닌 칸 수 − 1), 최소 0입니다(Q11). padding이 오른쪽에만 붙고 encode가 ID 0을 만들지 않는다는 전제가 있어야 맞습니다. `[7, 8, 0, 9, 0, 0]`처럼 중간에 0이 끼면 2번(빈칸)을 읽게 됩니다.
-- 교재의 `[:, -1, :]`는 pad 위치를 읽어서, 같은 리뷰에 pad 수만 바꿔도 부정 · 긍정이 뒤집혔습니다(4절 padding 검사).
+- 교재의 `[:, -1, :]`는 pad 위치를 읽어서, 같은 리뷰에 pad 수만 바꿔도 점수(logits)가 달라졌습니다. 학습 전 모델에 리뷰 [15, 22, 31]을 넣었을 때 길이 6(pad 3개)은 [−0.87, 1.05], 길이 10(pad 7개)은 [−1.29, −0.51]이었습니다. 이 경우 두 번째 값이 둘 다 커서 판정(긍정)은 같았지만, 판정을 정하는 점수가 입력과 무관한 pad 수에 흔들린다는 뜻입니다. 마지막 non-pad 위치에서 읽은 점수는 허용오차(1e-5) 안에서 같았습니다(4절 padding 검사).
 
 ---
 
 ## 3. 검증 결과
 
 - 전체 테스트 결과 (`python tools/selfcheck.py --all`): 84 passed (6.3초)
-- 초기 loss와 `ln(vocab_size)` 비교: 파라미터를 한 번도 갱신하지 않은 모델(seed 42)로 측정했습니다. Smoke train 5.878 · val 5.828 vs ln(300) = 5.704, Light train 7.069 · val 7.069 vs ln(1000) = 6.908. 둘 다 "모든 token에 같은 확률"을 줄 때의 값 근처라 logits와 target을 펼치는 순서가 맞다고 판단했습니다. 학습 전 모델은 정답에 약 1/V의 확률을 주므로 loss가 ln V 근처가 됩니다
+- 초기 loss와 `ln(vocab_size)` 비교: 파라미터를 한 번도 갱신하지 않은 모델(seed 42)로 측정했습니다. Smoke train 5.878 · val 5.828 vs ln(300) = 5.704, Light train 7.069 · val 7.069 vs ln(1000) = 6.908. 학습 전 모델은 정답에 약 1/V의 확률을 주므로 loss가 ln V 근처가 되고, 두 규모 모두 이 예상 범위 안에 있었습니다.
+  - 이 값은 초기 loss의 크기를 확인할 뿐, 위치별 logits와 target이 제대로 짝지어졌는지는 보여 주지 못합니다. 학습 전 Smoke 모델로 재 보면 올바르게 펼친 loss 5.906, B · T 축 순서를 잘못 펼친 loss 5.794, target 순서를 섞은 loss 5.972로 셋 다 ln V 근처입니다. 모든 위치에서 거의 균등한 확률을 내기 때문입니다.
+  - 짝짓기가 맞다는 근거는 `tests/test_train.py`의 `test_matches_manual_cross_entropy`입니다. `calc_loss_batch`의 값이 직접 `reshape(-1, V)`로 펼쳐 계산한 cross entropy와 허용오차 1e-5 안에서 같습니다
 - causal mask 확인 (mask 적용 전·후 attention matrix, 미래 token 변경 실험): T=4, C=8, head 2인 `MultiHeadAttention`으로 측정 (`docs/report/mask_check.py`)
   - mask 적용: head 0 weight가 `[[1,0,0,0],[.45,.55,0,0],[.69,.22,.09,0],[.65,.21,.08,.06]]`, 대각선 위 칸 최댓값 0.0
   - mask 끔: 첫 행이 `[.03,.11,.37,.49]`로 미래 칸에 몫이 갑니다
@@ -94,16 +96,18 @@ text
 
 완료하지 못한 규모는 중단한 위치, 실행 환경, 확인한 결과를 기록합니다.
 
-loss 변화는 첫 평가(Step 0, 파라미터 1회 갱신 후) → 마지막 평가 값입니다. 평가는 Smoke batch 3개, Light batch 5개, Basic batch 10개(`eval_iter`)로 계산합니다. vocab이 다르면 학습 전 loss(ln V)도 달라서 규모끼리 loss 숫자를 바로 비교하지 않습니다. ln V에서 줄어든 양은 Smoke 약 1.1, Light 약 1.5, Basic 약 1.2입니다.
+loss 변화는 첫 평가(Step 0, 파라미터 1회 갱신 후) → 마지막 평가 값입니다. 평가는 Smoke batch 3개, Light batch 5개, Basic batch 10개(`eval_iter`)로 계산합니다. loss는 token 하나당 값입니다. vocab이 다르면 학습 전 loss(ln V)도 다르고 token 하나가 담는 글자 수도 달라서(검증 글 2만 자 기준 글자당 Light 0.83 token, Basic 0.59 token), 규모끼리 loss 숫자나 ln V에서 줄어든 양으로 어느 사전 학습이 더 잘됐는지 판단하지 않습니다.
 
-| 규모 | vocab | context | parameter 수 | step | 실행 범위 | train loss 변화 | validation loss 변화 |
-|---|---:|---:|---:|---:|---|---|---|
-| Smoke | 300 | 32 | 140,160 | 67 (67 × 1 epoch) | 사전 학습 + 분류 완료 | 5.750 → 4.556 | 5.802 → 4.434 |
-| Light | 1000 | 64 | 660,224 | 800 (160 × 5 epoch) | 사전 학습 + 분류 완료 | 7.058 → 5.440 | 7.064 → 5.633 |
-| Basic | 3000 | 128 | 2,954,112 | 784 (392 × 2 epoch) | 사전 학습 + 분류 완료 | 8.156 → 6.759 | 8.162 → 6.805 |
+| 규모 | 학습 / 검증 글 | vocab | context | parameter 수 | step | 실행 범위 | train loss 변화 | validation loss 변화 |
+|---|---|---:|---:|---:|---:|---|---|---|
+| Smoke | 앞 5,000자 / 앞 1,000자 | 300 | 32 | 140,160 | 67 (67 × 1 epoch) | 사전 학습 + 분류 완료 | 5.750 → 4.556 | 5.802 → 4.434 |
+| Light | 앞 100,000자 / 앞 10,000자 | 1000 | 64 | 660,224 | 800 (160 × 5 epoch) | 사전 학습 + 분류 완료 | 7.058 → 5.440 | 7.064 → 5.633 |
+| Basic | 전체 1,378,687자 / 전체 121,314자 | 3000 | 128 | 2,954,112 | 784 (392 × 2 epoch) | 사전 학습 + 분류 완료 | 8.156 → 6.759 | 8.162 → 6.805 |
+
+학습 글 길이는 과제 5.2절(Smoke 5천 자, Light 10만 자, Basic 전체 약 140만 자)과 `src/configs.py`의 `*_DATA` 값을 그대로 따랐습니다. Basic은 config에 150만 자로 적혀 있지만 학습 파일이 1,378,687자라 파일 전체가 들어갔습니다. 검증 글 범위는 과제 명세에 없어서 제공 노트북과 같게 두었습니다.
 
 - 실행 환경 (로컬 CPU / Colab GPU 등): 로컬 CPU (i7-10875H 8코어, torch CPU 빌드, 8 스레드). GPU(GTX 1660 Ti)는 쓰지 않았습니다. 사전 학습 시간은 Smoke 2초, Light 27초, Basic 6분
-- Basic 걸린 시간: BPE 학습 27분(1,618초, 학습 글 150만 자, merge 2,740개) + encode 15분(907초, train 샘플 6,281개 · val 557개) + 사전 학습 6분(360초, step당 약 0.46초) + 분류 4분(232초), 합계 약 52분입니다. 실행 전 추정(약 50분)과 비슷했습니다. BPE 학습과 encode는 순수 Python이라 한 코어만 쓰므로 GPU를 써도 사전 학습 6분만 줄어듭니다. Basic vocab(`data/nsmc_bpe_vocab_basic.json`)과 checkpoint(`data/basic_ckpt.pth`)는 `data/`에 저장해 커밋하지 않았습니다
+- Basic 걸린 시간: BPE 학습 27분(1,618초, 학습 글 전체 1,378,687자, merge 2,740개) + encode 15분(907초, train 샘플 6,281개 · val 557개) + 사전 학습 6분(360초, step당 약 0.46초) + 분류 4분(232초), 합계 약 52분입니다. 실행 전 추정(약 50분)과 비슷했습니다. BPE 학습과 encode는 순수 Python이라 한 코어만 쓰므로 GPU를 써도 사전 학습 6분만 줄어듭니다. Basic vocab(`data/nsmc_bpe_vocab_basic.json`)과 checkpoint(`data/basic_ckpt.pth`)는 `data/`에 저장해 커밋하지 않았습니다
 - loss curve: `docs/report/loss_smoke.png`, `docs/report/loss_light.png`, `docs/report/loss_basic.png`
 
   ![Smoke loss curve](docs/report/loss_smoke.png) ![Light loss curve](docs/report/loss_light.png) ![Basic loss curve](docs/report/loss_basic.png)
@@ -121,7 +125,7 @@ loss 변화는 첫 평가(Step 0, 파라미터 1회 갱신 후) → 마지막 �
   - Smoke: train loss 0.700 → 0.691, val 0.732 → 0.699. 검증 정확도 50.8%. 검증 데이터의 부정 비율 52.2%보다 낮아 사실상 학습되지 않았습니다
   - Light: train loss 0.797 → 0.480, val 0.848 → 0.712. 검증 정확도 59.9%. 모두 부정으로 찍는 기준(51.8%)보다 약 8%p 높습니다. train loss만 계속 내려가고 val loss는 0.69~0.73에 머물러 과적합 기미가 있습니다. 다만 중간 val loss와 epoch별 정확도(53.8% → 56.6% → 56.3%)는 batch 5개만 본 값이라 약한 근거입니다. 59.9%는 검증 800개 전체 값입니다
   - Light 예측 예시 (검증 앞 5개 중 4개 맞음): "이제서야 보게된 대 명작 연출미가 정말 훌륭하다!!!!" 긍정 ✓, "블랙 코미디가 싫어요." 부정 ✓, "개재미없다. 감독의 연출력의 한계" 부정인데 긍정 ✗
-  - Basic: train loss 0.670 → 0.641, val 0.704 → 0.708. 검증 정확도 60.2%로 Light(59.9%)와 거의 같습니다. backbone은 4.5배 크지만 사전 학습은 2 epoch뿐이라 ln V에서 줄어든 양이 Light보다 오히려 작고(1.2 vs 1.5), 분류 데이터 4,000개 · 3 epoch 조건에서는 규모를 키운 효과가 정확도로 드러나지 않았습니다. 원인이 짧은 사전 학습인지 분류 데이터 양인지는 `[예측]`이며, 가르려면 한 변수만 바꾼 실험이 필요합니다. 예측 예시는 검증 앞 5개 중 2개만 맞았습니다(800개 전체 정확도와 다른 작은 표본입니다)
+  - Basic: train loss 0.670 → 0.641, val 0.704 → 0.708. 같은 검증 리뷰 800개에서 정확도 60.2%로 Light(59.9%)와 비슷했습니다. 결론은 여기까지입니다. vocab, context, 모델 크기, 사전 학습량이 함께 달라서 무엇이 정확도를 정했는지는 이 실행으로 가를 수 없습니다. 예측 예시는 검증 앞 5개 중 2개만 맞았습니다(800개 전체 정확도와 다른 작은 표본입니다)
   - padding 검사: 같은 문장에 pad 2개와 8개를 붙였을 때 마지막 non-pad 방식은 logits가 같고, 교재의 `[:, -1]` 방식은 달랐습니다 (Smoke · Light 모두)
 - 재현: Smoke · Light는 `python docs/report/report_run.py docs/report`, Basic은 `python -u docs/report/basic_run.py docs/report` (seed 42, 저장소 루트에서). 전체 출력은 `docs/report/run_log.txt`, `docs/report/basic_log.txt`
 
@@ -167,7 +171,7 @@ HINTS.md는 열지 않았습니다. 확인 질문 7건의 기록은 `docs/explai
   - **attention**: 점수를 먼저 매기고 미래 칸을 가립니다. 가린 칸은 점수가 아무리 커도 몫이 0이라, 미래 token을 바꿔도 과거 출력은 변하지 않습니다(3절에서 변화 0.0 측정).
   - **multi-head**: 몫 표는 문장 × head 장, 한 장은 단어 × 단어 칸입니다. head당 숫자 개수는 표 크기와 다른 양입니다.
   - **Block**: 정규화는 크기를 지우고 상대 차이만 남기며, 지름길은 경로 결과에 들어오기 전 값을 그대로 더해 (B, T, C)를 유지합니다.
-  - **loss · 생성**: 학습 전 loss가 ln V 근처면 logits와 target이 제대로 펼쳐진 것입니다. 생성의 창은 고정이고 문장은 회차마다 1씩 늘어 최종 길이는 처음 길이 + 만든 개수입니다.
+  - **loss · 생성**: 학습 전 loss가 ln V 근처인 것은 초기 loss 크기가 예상 범위라는 뜻일 뿐입니다. logits와 target을 축 순서를 틀리게 펼쳐도 ln V 근처가 나와서, 짝짓기가 맞는지는 직접 펼쳐 계산한 값과 비교하는 테스트로 확인해야 했습니다. 생성의 창은 고정이고 문장은 회차마다 1씩 늘어 최종 길이는 처음 길이 + 만든 개수입니다.
   - **분류**: causal이라 문장 전체를 본 위치는 마지막 진짜 token 하나이고, 그 위치 = pad 아닌 칸 수 − 1은 오른쪽 padding이라는 전제 위에서만 맞습니다.
 - 남은 질문:
   - BPE를 반복마다 전체를 다시 세지 않고 바뀐 pair만 고치면 Basic의 27분이 얼마나 줄어들까 (ADR-0001을 다시 볼 지점)
