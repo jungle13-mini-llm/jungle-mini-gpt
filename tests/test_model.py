@@ -9,6 +9,7 @@
   5. GPT: (B,T,V) logits, position embedding 사용, 모든 parameter에 gradient
   6. generation: prompt 유지, 마지막 위치 argmax, context window 제한, greedy 결정성
 """
+import pytest
 import torch
 from conftest import *  # noqa
 
@@ -163,6 +164,36 @@ class TestGPTModel:
         print(f"Light: {before:,} -> {after:,} unique parameters "
               f"({before - after:,} fewer, {(before - after) / before:.2%})")
 
+    @torch.inference_mode()
+    def test_rejects_invalid_kv_cache(self):
+        from model import GPTModel
+        m = GPTModel({**GPT_CONFIG_TINY, "n_layers": 2, "context_length": 4}).eval()
+        prompt = torch.tensor([[1, 2, 3]])
+        _, cache = m(prompt, use_cache=True)
+        token = prompt[:, -1:]
+        key, value = cache[1]
+        short_pair = (key[:, :, :-1], value[:, :, :-1])
+        with pytest.raises(ValueError, match="KV cache at block pass 2.*past length"):
+            m(token, use_cache=True, past_key_values=[cache[0], short_pair])
+        with pytest.raises(ValueError, match="KV cache at block pass 2.*got K.*and V"):
+            m(token, use_cache=True, past_key_values=[cache[0], (key, short_pair[1])])
+        with pytest.raises(ValueError, match="KV cache at block pass 1.*batch"):
+            m(token.expand(2, 1), use_cache=True, past_key_values=cache)
+        with pytest.raises(ValueError, match="exceeds context length 4"):
+            m(prompt[:, :2], use_cache=True, past_key_values=cache)
+
+    @torch.inference_mode()
+    def test_cached_chunk_matches_full_logits_with_shared_blocks(self):
+        from model import GPTModel
+        torch.manual_seed(42)
+        m = GPTModel(GPT_CONFIG_TINY).eval()
+        m.trf_blocks = torch.nn.Sequential(m.trf_blocks[0], m.trf_blocks[0])
+        idx = torch.randint(0, GPT_CONFIG_TINY["vocab_size"], (2, 7))
+        _, cache = m(idx[:, :4], use_cache=True)
+        logits, cache = m(idx[:, 4:], use_cache=True, past_key_values=cache)
+        assert len(cache) == 2
+        torch.testing.assert_close(logits, m(idx)[:, 4:])
+
     def test_logits_shape(self):
         """(B,T) -> (B,T,V)"""
         from model import GPTModel
@@ -200,6 +231,17 @@ class TestGPTModel:
 
 
 class TestGenerateTextSimple:
+    def test_cached_generation_crosses_context_window(self):
+        from model import GPTModel, generate_text_simple
+        from train import generate
+        torch.manual_seed(42)
+        m = GPTModel(GPT_CONFIG_TINY).eval()
+        prompt = torch.tensor([[3, 1, 4]])
+        expected = generate_text_simple(m, prompt, 6, context_size=5)
+        for generator in (generate_text_simple, generate):
+            actual = generator(m, prompt, 6, context_size=5, use_cache=True)
+            assert torch.equal(actual, expected)
+
     def test_appends_tokens(self):
         """max_new_tokens만큼 길이가 늘어나야 한다."""
         from model import GPTModel, generate_text_simple

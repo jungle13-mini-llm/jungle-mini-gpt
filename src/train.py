@@ -13,9 +13,9 @@ import matplotlib.pyplot as plt
 import torch
 
 try:
-    from .model import generate_text_simple
+    from .model import generate_text_simple, next_token_logits
 except ImportError:
-    from model import generate_text_simple
+    from model import generate_text_simple, next_token_logits
 
 
 def text_to_token_ids(text, tokenizer):
@@ -145,13 +145,11 @@ def train_model_simple(model, train_loader, val_loader, optimizer, device, num_e
     return train_losses, val_losses, track_tokens_seen
 
 
-def generate(model, idx, max_new_tokens, context_size, temperature=0.0, top_k=None, eos_id=None):
+def generate(model, idx, max_new_tokens, context_size, temperature=0.0, top_k=None, eos_id=None, *, use_cache=False):
     """교재 5.3.3. temperature=0이면 greedy, top_k를 주면 상위 k개로 후보를 제한합니다."""
+    past_key_values = None
     for _ in range(max_new_tokens):
-        idx_cond = idx[:, -context_size:]
-        with torch.no_grad():
-            logits = model(idx_cond)
-        logits = logits[:, -1, :]
+        logits, past_key_values = next_token_logits(model, idx, context_size, use_cache, past_key_values)
 
         if top_k is not None:
             top_logits, _ = torch.topk(logits, min(top_k, logits.size(-1)))
