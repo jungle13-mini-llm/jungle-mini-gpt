@@ -163,7 +163,7 @@ python docs/report/compare_light_loop.py --model AB --tie-word-embeddings
 개발진이 루프를 쓴 목적은 세 가지입니다.
 
 - **모델 크기를 늘리지 않고 추론 정답률 높이기**: GLM-5.4 (위 표)
-- **답을 쓰기 전 내부 계산을 늘려 풀이를 짧게 만들기**: Inkling 2 Mini의 연구 모델은 GPQA 평균 풀이 길이가 1회 3,703토큰에서 5회 1,661토큰으로 줄었습니다. [실험 결과](https://thinkingmachines.ai/news/inkling-2-mini/)
+- **답을 쓰기 전 내부 계산을 늘려 풀이를 짧게 만들기.** Inkling 2 Mini 연구진은 반복 횟수를 바꿀 수 있는 연구 모델로 GPQA Diamond를 풀었습니다. 1~5회 반복 조건에서 모두 정답을 맞힌 문항의 평균 풀이 길이는 1회에서 3,703토큰, 5회에서 1,661토큰이었습니다. [실험 결과](https://thinkingmachines.ai/news/inkling-2-mini/)
 - **토큰마다 반복 횟수를 다르게 주기**: 쉬운 토큰은 일찍 끝내고 어려운 토큰에 반복을 더 씁니다. Ouro는 평균 2.5회 예산에서 MMLU 66%(기본 게이트 약 64%)를 얻었고 [§5.4](https://arxiv.org/html/2510.25741v1#S5.SS4), Mixture-of-Recursions는 일찍 끝난 자리를 다음 요청으로 채워 처리량을 최대 2.06배 높였습니다(KV 캐시 갱신 시간 제외). [부록 E](https://arxiv.org/html/2507.10524#app:E)
 
 ## KV 캐시의 메모리 측정
