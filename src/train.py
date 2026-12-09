@@ -7,13 +7,15 @@ GPT 사전 학습 유틸리티.  (교재 5장, 부록 D.3)
            generate_and_print_sample, train_model_simple, generate, plot_losses,
            save_checkpoint, load_checkpoint
 """
+import math
+
 import matplotlib.pyplot as plt
 import torch
 
 try:
-    from .model import generate_text_simple
+    from .model import generate_text_simple, next_token_logits
 except ImportError:
-    from model import generate_text_simple
+    from model import generate_text_simple, next_token_logits
 
 
 def text_to_token_ids(text, tokenizer):
@@ -40,7 +42,8 @@ def calc_loss_batch(input_batch, target_batch, model, device):
              vocab_size=200이면 ln(200) ≈ 5.3. 크게 다르면 펼치는 순서를 의심하세요.
     """
     input_batch, target_batch = input_batch.to(device), target_batch.to(device)
-    raise NotImplementedError("calc_loss_batch를 구현하세요.")
+    logits = model(input_batch)
+    return torch.nn.functional.cross_entropy(logits.flatten(0, 1), target_batch.flatten())
 
 
 def calc_loss_loader(data_loader, model, device, num_batches=None):
@@ -81,13 +84,33 @@ def generate_and_print_sample(model, tokenizer, device, start_context):
     model.train()
 
 
+def warmup_cosine_scheduler(optimizer, total_steps, warmup_steps, min_lr_ratio):
+    """선형 웜업과 코사인 감쇠. 각 구간의 양 끝 업데이트에 시작값과 끝값을 적용합니다."""
+    if not 2 <= warmup_steps <= total_steps - 2:
+        raise ValueError("Warmup and cosine decay each require at least two updates")
+    if not 0 <= min_lr_ratio <= 1:
+        raise ValueError("min_lr_ratio must be between 0 and 1")
+
+    def lr_factor(index):
+        # LambdaLR은 첫 optimizer.step() 전에 index=0의 학습률을 설정합니다.
+        if index < warmup_steps:
+            progress = index / (warmup_steps - 1)
+            return min_lr_ratio + (1 - min_lr_ratio) * progress
+        decay_steps = total_steps - warmup_steps
+        progress = min((index - warmup_steps) / (decay_steps - 1), 1.0)
+        return min_lr_ratio + (1 - min_lr_ratio) * (1 + math.cos(math.pi * progress)) / 2
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_factor)
+
+
 def train_model_simple(model, train_loader, val_loader, optimizer, device, num_epochs,
                        eval_freq, eval_iter, start_context, tokenizer,
-                       grad_clip=None, ckpt_path=None):
+                       grad_clip=None, ckpt_path=None, *, lr_scheduler=None):
     """교재 5.2의 사전 학습 루프. 반환: (train_losses, val_losses, track_tokens_seen)
 
     grad_clip을 주면 부록 D.3의 gradient clipping을 적용하고,
     ckpt_path를 주면 epoch마다 교재 5.4 형식의 checkpoint를 저장합니다.
+    lr_scheduler를 주면 매 업데이트 직후 다음 배치에 쓸 학습률을 설정합니다.
     """
     train_losses, val_losses, track_tokens_seen = [], [], []
     tokens_seen, global_step = 0, -1
@@ -101,6 +124,8 @@ def train_model_simple(model, train_loader, val_loader, optimizer, device, num_e
             if grad_clip:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_clip)
             optimizer.step()                                       # parameter 갱신
+            if lr_scheduler is not None:
+                lr_scheduler.step()
             tokens_seen += input_batch.numel()
             global_step += 1
 
@@ -120,13 +145,11 @@ def train_model_simple(model, train_loader, val_loader, optimizer, device, num_e
     return train_losses, val_losses, track_tokens_seen
 
 
-def generate(model, idx, max_new_tokens, context_size, temperature=0.0, top_k=None, eos_id=None):
+def generate(model, idx, max_new_tokens, context_size, temperature=0.0, top_k=None, eos_id=None, *, use_cache=False):
     """교재 5.3.3. temperature=0이면 greedy, top_k를 주면 상위 k개로 후보를 제한합니다."""
+    past_key_values = None
     for _ in range(max_new_tokens):
-        idx_cond = idx[:, -context_size:]
-        with torch.no_grad():
-            logits = model(idx_cond)
-        logits = logits[:, -1, :]
+        logits, past_key_values = next_token_logits(model, idx, context_size, use_cache, past_key_values)
 
         if top_k is not None:
             top_logits, _ = torch.topk(logits, min(top_k, logits.size(-1)))

@@ -42,7 +42,8 @@ SMOKE_TRAIN = {"batch_size": 4, "learning_rate": 1e-3, "weight_decay": 0.1,
                "num_epochs": 1, "eval_freq": 20, "eval_iter": 3, "grad_clip": 1.0}
 
 LIGHT_TRAIN = {"batch_size": 8, "learning_rate": 3e-4, "weight_decay": 0.1,
-               "num_epochs": 5, "eval_freq": 100, "eval_iter": 5, "grad_clip": 1.0}
+               "num_epochs": 5, "eval_freq": 100, "eval_iter": 5, "grad_clip": 1.0,
+               "warmup_steps": 80, "min_lr_ratio": 0.1}
 
 BASIC_TRAIN = {"batch_size": 16, "learning_rate": 3e-4, "weight_decay": 0.1,
                "num_epochs": 2, "eval_freq": 200, "eval_iter": 10, "grad_clip": 1.0}

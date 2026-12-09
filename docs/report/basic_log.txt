@@ -1,0 +1,36 @@
+torch threads 8
+[Basic BPE] 학습 1618초, merge 2740개
+[Basic encode] 907초 | train 6,281 / val 557 sample
+[Basic 모델] params 2,954,112 | 392 steps/epoch x 2
+Ep 1 (Step 000000): Train loss 8.156, Val loss 8.162
+Ep 1 (Step 000200): Train loss 7.290, Val loss 7.303
+이 영화는가고가고이해이나이나이 이에가고이가고한가고이가지이 이에고도는가 이에가가고이나이가 이나의고도이해 
+Ep 2 (Step 000400): Train loss 7.220, Val loss 7.235
+Ep 2 (Step 000600): Train loss 6.759, Val loss 6.805
+이 영화는 잘한 느낌을 보고 그려운거운거운가...이 아니라, 이것은 이지. 정말 재미있다. 그려한건, 이것이면 이것은거운거운 영화..정말 잘한 느낌을
+[Basic 사전학습] 360초 | train 8.156->6.759 val 8.162->6.805 | tokens seen 1,230,848
+[Basic greedy] '이 영화는 잘한 느낌을 보고 그려운거운거운가...이 아니라, 이것은 이지.\n정말 재미있다. 그려한건, 이것이면 이것은거'
+Ep 1 (Step 000000): Train loss 0.670, Val loss 0.704
+Ep 1 (Step 000050): Train loss 0.708, Val loss 0.695
+Ep 1 (Step 000100): Train loss 0.668, Val loss 0.695
+Ep 1 (Step 000150): Train loss 0.674, Val loss 0.691
+Ep 1 (Step 000200): Train loss 0.585, Val loss 0.683
+Training accuracy: 61.25% | Validation accuracy: 60.31%
+Ep 2 (Step 000250): Train loss 0.628, Val loss 0.673
+Ep 2 (Step 000300): Train loss 0.650, Val loss 0.711
+Ep 2 (Step 000350): Train loss 0.672, Val loss 0.704
+Ep 2 (Step 000400): Train loss 0.561, Val loss 0.683
+Ep 2 (Step 000450): Train loss 0.558, Val loss 0.679
+Training accuracy: 57.50% | Validation accuracy: 55.94%
+Ep 3 (Step 000500): Train loss 0.582, Val loss 0.680
+Ep 3 (Step 000550): Train loss 0.536, Val loss 0.719
+Ep 3 (Step 000600): Train loss 0.517, Val loss 0.728
+Ep 3 (Step 000650): Train loss 0.490, Val loss 0.663
+Ep 3 (Step 000700): Train loss 0.641, Val loss 0.708
+Training accuracy: 73.75% | Validation accuracy: 58.75%
+[Basic 분류] 학습 params 445,058/2,378,498 | train 4000 val 800 x 3 epoch | 232초 | val 전체 정확도 60.2% (긍정 비율 48.2%)
+   정답 부정 | 예측 긍정 | 개재미없다. 감독의 연출력의 한계
+   정답 긍정 | 예측 긍정 | 이제서야 보게된 대 명작 연출미가 정말 훌륭하다!!!!
+   정답 부정 | 예측 부정 | 소주미라클을 만들어라
+   정답 긍정 | 예측 부정 | 귀여운 캐릭터들도 많이 나와서 보러 가야 겠어요..
+   정답 부정 | 예측 긍정 | 블랙 코미디가 싫어요.

@@ -15,8 +15,10 @@ import torch.nn as nn
 
 try:
     from .attention import MultiHeadAttention
+    from .kv_cache import cache_prefix_length, generate_text_cached, next_token_logits
 except ImportError:
     from attention import MultiHeadAttention
+    from kv_cache import cache_prefix_length, generate_text_cached, next_token_logits
 
 
 class LayerNorm(nn.Module):
@@ -37,7 +39,9 @@ class LayerNorm(nn.Module):
         - 분산은 unbiased=False (편향 분산)를 씁니다. nn.LayerNorm과 수치를 맞추기 위함입니다.
         - `return x`로 두면 shape 테스트는 통과하지만 평균/표준편차 테스트에서 잡힙니다.
         """
-        raise NotImplementedError("LayerNorm.forward를 구현하세요.")
+        mean = x.mean(dim=-1, keepdim=True)
+        var = x.var(dim=-1, keepdim=True, unbiased=False)
+        return self.scale * (x - mean) / torch.sqrt(var + self.eps) + self.shift
 
 
 class GELU(nn.Module):
@@ -46,6 +50,14 @@ class GELU(nn.Module):
     def forward(self, x):
         return 0.5 * x * (1 + torch.tanh(
             torch.sqrt(torch.tensor(2.0 / torch.pi)) * (x + 0.044715 * torch.pow(x, 3))))
+
+
+class SquaredReLU(nn.Module):
+    def forward(self, x):
+        return torch.relu(x).square()
+
+
+FFN_ACTIVATIONS = {"gelu": GELU, "silu": nn.SiLU, "squared-relu": SquaredReLU}
 
 
 class FeedForward(nn.Module):
@@ -57,7 +69,11 @@ class FeedForward(nn.Module):
         #
         # 각 token 벡터를 독립적으로 4배 크기로 확장하고, 비선형 변환한 뒤, 원래 크기로 줄입니다.
         # 활성화 함수를 빼면 두 Linear가 하나의 선형 변환이 되어 비선형성 테스트에서 잡힙니다.
-        raise NotImplementedError("FeedForward.__init__에서 self.layers를 정의하세요.")
+        self.layers = nn.Sequential(
+            nn.Linear(cfg["emb_dim"], 4 * cfg["emb_dim"]),
+            FFN_ACTIVATIONS[cfg.get("activation", "gelu")](),
+            nn.Linear(4 * cfg["emb_dim"], cfg["emb_dim"]),
+        )
 
     def forward(self, x):
         return self.layers(x)
@@ -75,7 +91,7 @@ class TransformerBlock(nn.Module):
         self.norm2 = LayerNorm(cfg["emb_dim"])
         self.drop_shortcut = nn.Dropout(cfg["drop_rate"])
 
-    def forward(self, x):
+    def forward(self, x, *, use_cache=False, past_kv=None):
         """
         TODO (약 8줄): pre-LN + shortcut(residual) 구조입니다.
 
@@ -85,7 +101,17 @@ class TransformerBlock(nn.Module):
         각 경로에 들어가기 직전의 x를 shortcut으로 보관했다가 마지막에 더합니다.
         shortcut을 빼도 shape 테스트는 통과하지만 residual 테스트에서 잡힙니다.
         """
-        raise NotImplementedError("TransformerBlock.forward를 구현하세요.")
+        if use_cache:
+            return self.forward_cached(x, past_kv)
+
+        x = x + self.drop_shortcut(self.att(self.norm1(x)))
+        return x + self.drop_shortcut(self.ff(self.norm2(x)))
+
+    def forward_cached(self, x, past_kv):
+        attention, present_kv = self.att.forward_cached(self.norm1(x), past_kv)
+        x = x + self.drop_shortcut(attention)
+        x = x + self.drop_shortcut(self.ff(self.norm2(x)))
+        return x, present_kv
 
 
 class GPTModel(nn.Module):
@@ -98,8 +124,10 @@ class GPTModel(nn.Module):
             *[TransformerBlock(cfg) for _ in range(cfg["n_layers"])])
         self.final_norm = LayerNorm(cfg["emb_dim"])
         self.out_head = nn.Linear(cfg["emb_dim"], cfg["vocab_size"], bias=False)
+        if cfg.get("tie_word_embeddings", False):
+            self.out_head.weight = self.tok_emb.weight
 
-    def forward(self, in_idx):
+    def forward(self, in_idx, *, use_cache=False, past_key_values=None):
         """
         TODO (약 7줄): token ID에서 logits까지 계산합니다.
 
@@ -108,13 +136,45 @@ class GPTModel(nn.Module):
             -> drop_emb -> trf_blocks -> final_norm
             -> out_head -> logits (B, T, vocab_size)
 
-        - 위치 인덱스는 0..T-1입니다. 입력과 같은 device에 만들어야 GPU에서 오류가 나지 않습니다.
+        - 기본 위치 인덱스는 0..T-1입니다. 입력과 같은 device에 만듭니다.
         - logits는 softmax 전 점수입니다. loss는 train.py의 calc_loss_batch에서 계산합니다.
+        - eval 모드에서 use_cache=True이면 (logits, 블록 통과별 KV 목록)을 반환합니다.
+          이어서 호출할 때는 새 토큰과 past_key_values를 넘깁니다.
         """
-        raise NotImplementedError("GPTModel.forward를 구현하세요.")
+        if use_cache:
+            return self.forward_cached(in_idx, past_key_values)
+        if past_key_values is not None:
+            raise ValueError("Passing a KV cache requires use_cache=True")
+
+        _, T = in_idx.shape
+        tok_embeds = self.tok_emb(in_idx)
+        pos_embeds = self.pos_emb(torch.arange(T, device=in_idx.device))
+        x = self.drop_emb(tok_embeds + pos_embeds)
+        x = self.trf_blocks(x)
+        return self.out_head(self.final_norm(x))
+
+    def forward_cached(self, in_idx, past_key_values=None):
+        if self.training:
+            raise ValueError("Call model.eval() before using the inference KV cache")
+        batch_size, new_length = in_idx.shape
+        start = cache_prefix_length(past_key_values, self.trf_blocks, batch_size)
+        end = start + new_length
+        limit = self.pos_emb.num_embeddings
+        if end > limit:
+            raise ValueError(f"KV cache length {start} + {new_length} input tokens exceeds context length {limit}")
+
+        positions = torch.arange(start, end, device=in_idx.device)
+        x = self.drop_emb(self.tok_emb(in_idx) + self.pos_emb(positions))
+        present = []
+        # 같은 블록을 반복해도 입력이 다르므로 통과 순서별로 K·V를 보관합니다.
+        for i, block in enumerate(self.trf_blocks):
+            past = past_key_values[i] if past_key_values is not None else None
+            x, kv = block(x, use_cache=True, past_kv=past)
+            present.append(kv)
+        return self.out_head(self.final_norm(x)), present
 
 
-def generate_text_simple(model, idx, max_new_tokens, context_size):
+def generate_text_simple(model, idx, max_new_tokens, context_size, *, use_cache=False):
     """
     TODO (약 7줄): greedy 방식으로 max_new_tokens개를 이어 붙입니다.  (교재 4.7)
 
@@ -124,10 +184,19 @@ def generate_text_simple(model, idx, max_new_tokens, context_size):
       3) 가장 점수가 높은 token 하나를 고른다              (B, 1) 모양 유지
       4) idx 뒤에 이어 붙인다
 
-    Args:    idx (B, T)
+    Args:    idx (B, T). model.eval() 후 use_cache=True로 이전 위치의 K와 V를 재사용할 수 있습니다.
     Returns: (B, T + max_new_tokens)
 
     생성 중에는 gradient가 필요 없으므로 torch.no_grad()로 감쌉니다.
     temperature/top-k를 붙인 확장판은 train.py의 generate()로 제공됩니다.
     """
-    raise NotImplementedError("generate_text_simple을 구현하세요.")
+    if use_cache:
+        return generate_text_cached(model, idx, max_new_tokens, context_size)
+
+    for _ in range(max_new_tokens):
+        idx_cond = idx[:, -context_size:]
+        with torch.no_grad():
+            logits = model(idx_cond)
+        idx_next = logits[:, -1, :].argmax(dim=-1, keepdim=True)
+        idx = torch.cat((idx, idx_next), dim=1)
+    return idx

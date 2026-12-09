@@ -7,6 +7,7 @@
   4. 제공된 generate의 greedy·top-k 동작
 """
 import math
+import pytest
 import torch
 import torch.nn.functional as F
 from conftest import *  # noqa
@@ -74,6 +75,26 @@ class TestOverfitTinyBatch:
         assert loss.item() < first * 0.3, (
             f"loss가 {first:.3f} -> {loss.item():.3f}로 충분히 떨어지지 않았습니다.\n"
             f"확인: (1) target이 input보다 한 칸 뒤인가 (2) shortcut 연결 (3) loss 계산")
+
+
+def test_warmup_cosine_lr_at_each_optimizer_update(monkeypatch):
+    import train
+
+    model = torch.nn.Embedding(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1.0)
+    scheduler = train.warmup_cosine_scheduler(optimizer, total_steps=8, warmup_steps=3, min_lr_ratio=0.1)
+    observed = []
+    optimizer.register_step_pre_hook(lambda opt, args, kwargs: observed.append(opt.param_groups[0]["lr"]))
+    monkeypatch.setattr(train, "generate_and_print_sample", lambda *args: None)
+    tokens = torch.tensor([[0, 1]])
+    batches = [(tokens, tokens)] * 4
+
+    train.train_model_simple(model, batches, batches, optimizer, CPU, num_epochs=2, eval_freq=8,
+                             eval_iter=1, start_context="", tokenizer=None, lr_scheduler=scheduler)
+
+    # 웜업은 3회, 감쇠는 5회이며 중간에 epoch 경계를 지납니다.
+    offset = 0.45 * math.cos(math.pi / 4)
+    assert observed == pytest.approx([0.1, 0.55, 1.0, 1.0, 0.55 + offset, 0.55, 0.55 - offset, 0.1])
 
 
 class TestCheckpoint:

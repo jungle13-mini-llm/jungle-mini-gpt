@@ -63,4 +63,42 @@ class MultiHeadAttention(nn.Module):
         - 결합할 때 축을 바꾼 뒤 바로 view              -> RuntimeError (memory layout 문제)
         - self.dropout을 넘기지 않음                   -> attention dropout 테스트 실패
         """
-        raise NotImplementedError("MultiHeadAttention.forward를 구현하세요.")
+        B, T, _ = x.shape
+        H, D = self.num_heads, self.head_dim
+        queries = self.W_query(x).view(B, T, H, D).transpose(1, 2)
+        keys = self.W_key(x).view(B, T, H, D).transpose(1, 2)
+        values = self.W_value(x).view(B, T, H, D).transpose(1, 2)
+        mask = self.mask[:T, :T].bool() if causal_mask else None
+        context_vec, attn_weights = scaled_dot_product_attention(
+            queries, keys, values, mask=mask, dropout=self.dropout)
+        context_vec = context_vec.transpose(1, 2).contiguous().view(B, T, self.d_out)
+        context_vec = self.out_proj(context_vec)
+        if return_attention_weights:
+            return context_vec, attn_weights
+        return context_vec
+
+    def forward_cached(self, x, past_kv):
+        """새 토큰의 Q·K·V를 계산하고 이번 블록 통과에서 누적한 K·V를 반환합니다."""
+        B, T, _ = x.shape
+        H, D = self.num_heads, self.head_dim
+        queries = self.W_query(x).view(B, T, H, D).transpose(1, 2)
+        keys = self.W_key(x).view(B, T, H, D).transpose(1, 2)
+        values = self.W_value(x).view(B, T, H, D).transpose(1, 2)
+        past_length = 0
+        if past_kv is not None:
+            past_keys, past_values = past_kv
+            if past_keys.dtype != keys.dtype or past_values.dtype != values.dtype:
+                raise ValueError(f"KV cache dtype mismatch: expected K {keys.dtype}, V {values.dtype}; "
+                                 f"got K {past_keys.dtype}, V {past_values.dtype}")
+            if past_keys.device != keys.device or past_values.device != values.device:
+                raise ValueError(f"KV cache device mismatch: expected K {keys.device}, V {values.device}; "
+                                 f"got K {past_keys.device}, V {past_values.device}")
+            past_length = past_keys.size(2)
+            keys = torch.cat((past_keys, keys), dim=2)
+            values = torch.cat((past_values, values), dim=2)
+        end = past_length + T
+        mask = self.mask[past_length:end, :end].bool()
+        context_vec, _ = scaled_dot_product_attention(
+            queries, keys, values, mask=mask, dropout=self.dropout)
+        context_vec = context_vec.transpose(1, 2).contiguous().view(B, T, self.d_out)
+        return self.out_proj(context_vec), (keys, values)

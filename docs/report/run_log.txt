@@ -1,0 +1,61 @@
+Ep 1 (Step 000000): Train loss 5.750, Val loss 5.802
+Ep 1 (Step 000020): Train loss 4.825, Val loss 4.879
+Ep 1 (Step 000040): Train loss 4.483, Val loss 4.498
+Ep 1 (Step 000060): Train loss 4.556, Val loss 4.434
+이 영화는� �������� ��� ������ �������������������������������
+[Smoke 사전학습] params 140,160 | 67 steps/epoch x 1 | 2s | train 5.750->4.556 val 5.802->4.434
+[Smoke greedy] '이 영화는� �������� ��� ������ ���������������������'
+Ep 1 (Step 000000): Train loss 0.700, Val loss 0.732
+Ep 1 (Step 000050): Train loss 0.731, Val loss 0.716
+Ep 1 (Step 000100): Train loss 0.705, Val loss 0.713
+Training accuracy: 48.75% | Validation accuracy: 49.69%
+Ep 2 (Step 000150): Train loss 0.693, Val loss 0.699
+Ep 2 (Step 000200): Train loss 0.691, Val loss 0.699
+Training accuracy: 55.00% | Validation accuracy: 49.69%
+[Smoke 분류] 학습 params 50,050/121,090 | train 2000 val 500 x 2 epoch | 3s | val 전체 정확도 50.8% (긍정 비율 47.8%)
+[Smoke padding 검사] 마지막 non-pad 같음=True | [:, -1] 같음=False
+   정답 부정 | 예측 부정 | 개재미없다. 감독의 연출력의 한계
+   정답 긍정 | 예측 부정 | 이제서야 보게된 대 명작 연출미가 정말 훌륭하다!!!!
+   정답 부정 | 예측 긍정 | 소주미라클을 만들어라
+   정답 긍정 | 예측 긍정 | 귀여운 캐릭터들도 많이 나와서 보러 가야 겠어요..
+   정답 부정 | 예측 긍정 | 블랙 코미디가 싫어요.
+Ep 1 (Step 000000): Train loss 7.058, Val loss 7.064
+Ep 1 (Step 000100): Train loss 6.249, Val loss 6.307
+이 영화는이는이는이이는이는이는이이는이는이이는이는이는이는이이는이이이는이이이이는이는이는이는이는이는이는이
+Ep 2 (Step 000200): Train loss 6.236, Val loss 6.284
+Ep 2 (Step 000300): Train loss 6.199, Val loss 6.239
+이 영화는이는이는이는이는이는이는이는이는이는이는이는이는이는이는이는이는이 이는는이는이는이는이는이는이는이
+Ep 3 (Step 000400): Train loss 6.064, Val loss 6.155
+이 영화는는는는는는 OO이는는�이는는는는는는는는는는는는는는 OO이는 OO이다가이는는는는 OO이는에는이다�이
+Ep 4 (Step 000500): Train loss 5.858, Val loss 5.996
+Ep 4 (Step 000600): Train loss 5.687, Val loss 5.825
+이 영화는 ㅋㅋ 정말. 99. 99999999. 99999. OO 정말��이 아름다... 999990000년�찮�
+Ep 5 (Step 000700): Train loss 5.440, Val loss 5.633
+이 영화는건가 있는 이영화가 있는 이야기이 없는건는건는건는건가 있는건가 있는건가 있는건가 있는건는건가 있는건는건는건가는건
+[Light 사전학습] params 660,224 | 160 steps/epoch x 5 | 27s | train 7.058->5.440 val 7.064->5.633
+[Light greedy] '이 영화는지\n정말을 ㅌ의 ㅋㅋ\n개도 아�이다. 이야기이 아름이가 있는 ㅇ�이 있는 ㅇ��\n너무'
+Ep 1 (Step 000000): Train loss 0.797, Val loss 0.848
+Ep 1 (Step 000050): Train loss 0.725, Val loss 0.722
+Ep 1 (Step 000100): Train loss 0.663, Val loss 0.713
+Ep 1 (Step 000150): Train loss 0.652, Val loss 0.685
+Ep 1 (Step 000200): Train loss 0.701, Val loss 0.699
+Training accuracy: 60.00% | Validation accuracy: 53.75%
+Ep 2 (Step 000250): Train loss 0.625, Val loss 0.696
+Ep 2 (Step 000300): Train loss 0.685, Val loss 0.713
+Ep 2 (Step 000350): Train loss 0.661, Val loss 0.699
+Ep 2 (Step 000400): Train loss 0.583, Val loss 0.699
+Ep 2 (Step 000450): Train loss 0.657, Val loss 0.731
+Training accuracy: 62.50% | Validation accuracy: 56.56%
+Ep 3 (Step 000500): Train loss 0.606, Val loss 0.685
+Ep 3 (Step 000550): Train loss 0.576, Val loss 0.708
+Ep 3 (Step 000600): Train loss 0.529, Val loss 0.710
+Ep 3 (Step 000650): Train loss 0.490, Val loss 0.695
+Ep 3 (Step 000700): Train loss 0.480, Val loss 0.712
+Training accuracy: 67.50% | Validation accuracy: 56.25%
+[Light 분류] 학습 params 198,402/532,482 | train 4000 val 800 x 3 epoch | 35s | val 전체 정확도 59.9% (긍정 비율 48.2%)
+[Light padding 검사] 마지막 non-pad 같음=True | [:, -1] 같음=False
+   정답 부정 | 예측 긍정 | 개재미없다. 감독의 연출력의 한계
+   정답 긍정 | 예측 긍정 | 이제서야 보게된 대 명작 연출미가 정말 훌륭하다!!!!
+   정답 부정 | 예측 부정 | 소주미라클을 만들어라
+   정답 긍정 | 예측 긍정 | 귀여운 캐릭터들도 많이 나와서 보러 가야 겠어요..
+   정답 부정 | 예측 부정 | 블랙 코미디가 싫어요.
